@@ -1,405 +1,639 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { 
-  Plus, 
-  Search, 
-  CheckCircle2, 
-  AlertCircle, 
-  Check, 
-  ArrowRight
+import {
+  ArrowRightLeft,
+  Search,
+  Store,
+  Warehouse,
+  CheckCircle2,
+  AlertCircle,
+  History,
+  ArrowRight,
+  Camera,
 } from 'lucide-react';
-import { transferService } from '../../services/transferService';
 import { inventoryService } from '../../services/inventoryService';
-import type { LocationType } from '../../types';
+import { productService } from '../../services/productService';
+import { locationService } from '../../services/locationService';
+import { isOwner } from '../../types';
 import { Card, CardHeader, CardContent } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { Modal } from '../../components/ui/Modal';
-import { Select } from '../../components/ui/Input';
 import { LoadingState, EmptyState } from '../../components/ui/FeedbackStates';
+import { QrScannerModal, type ScanFeedback } from '../../components/qr/QrScannerModal';
 import { useAuth } from '../../hooks/useAuth';
 
-export const TransfersPage: React.FC = () => {
+export interface TransfersPageProps {
+  embedded?: boolean;
+}
+
+export const TransfersPage: React.FC<TransfersPageProps> = ({ embedded = false }) => {
+  const { role } = useAuth();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
-  const [isNewTransferModalOpen, setIsNewTransferModalOpen] = useState(false);
-
-  // Transfer Form State
-  const [sourceLoc, setSourceLoc] = useState<LocationType>('godown');
-  const [destLoc, setDestLoc] = useState<LocationType>('store');
-  const [selectedProductId, setSelectedProductId] = useState<string>('');
-  const [transferQty, setTransferQty] = useState<number>(1);
-  const [transferNotes, setTransferNotes] = useState<string>('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [direction, setDirection] = useState<'to_store' | 'to_godown'>('to_store');
+  const [moveQtyMap, setMoveQtyMap] = useState<Record<string, number>>({});
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scanMovedCount, setScanMovedCount] = useState(0);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Queries
-  const { data: transfers = [], isLoading } = useQuery({
-    queryKey: ['transfers'],
-    queryFn: () => transferService.getTransfers()
+  const canTransfer = isOwner(role);
+
+  const { data: locations = [] } = useQuery({
+    queryKey: ['locations'],
+    queryFn: () => locationService.getLocations(),
   });
 
-  const { data: summaries = [] } = useQuery({
+  const { data: stockSummaries = [], isLoading: isSummariesLoading } = useQuery({
     queryKey: ['stockSummaries'],
-    queryFn: () => inventoryService.getStockSummaries()
+    queryFn: () => inventoryService.getStockSummaries(),
   });
 
-  // Calculate available stock at chosen source
-  const selectedProductSummary = summaries.find(s => s.productId === selectedProductId);
-  const availableAtSource = selectedProductSummary
-    ? sourceLoc === 'store'
-      ? selectedProductSummary.storeQty
-      : selectedProductSummary.godownQty
-    : 0;
+  const { data: products = [] } = useQuery({
+    queryKey: ['products'],
+    queryFn: () => productService.getProducts(),
+  });
 
-  // Mutations
-  const createTransferMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedProductSummary) throw new Error('Please select a product.');
-      return transferService.createTransfer({
-        sourceLocation: sourceLoc,
-        destinationLocation: destLoc,
-        items: [
-          {
-            productId: selectedProductSummary.productId,
-            productName: selectedProductSummary.productName,
-            sku: selectedProductSummary.sku,
-            quantity: transferQty
-          }
-        ],
-        notes: transferNotes,
-        initiatedBy: user?.name || 'Staff'
+  const { data: historyData, isLoading: isHistoryLoading } = useQuery({
+    queryKey: ['transferHistory'],
+    queryFn: () => inventoryService.getTransferHistory(),
+    enabled: canTransfer,
+  });
+
+  const storeLocation = locations.find(l => l.type === 'STORE');
+  const godownLocation = locations.find(l => l.type === 'GODOWN');
+
+  const productsById = useMemo(() => {
+    const map = new Map<string, { size?: string | null; color?: string | null }>();
+    for (const p of products) {
+      map.set(p.id, { size: p.size, color: p.color });
+    }
+    return map;
+  }, [products]);
+
+  const bulkTransferMutation = useMutation({
+    mutationFn: async ({
+      productId,
+      productName,
+      quantity,
+      dir,
+    }: {
+      productId: string;
+      productName: string;
+      quantity: number;
+      dir: 'to_store' | 'to_godown';
+    }) => {
+      const source = dir === 'to_store' ? godownLocation : storeLocation;
+      const dest = dir === 'to_store' ? storeLocation : godownLocation;
+      if (!source || !dest) {
+        throw new Error('Store or Godown location is missing.');
+      }
+      const res = await inventoryService.bulkTransferByProduct({
+        productId,
+        sourceLocationId: source.id,
+        destinationLocationId: dest.id,
+        quantity,
       });
+      return { res, productName, dir };
     },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['transfers'] });
+    onSuccess: ({ res, productName, dir }) => {
+      queryClient.invalidateQueries({ queryKey: ['inventoryItems'] });
       queryClient.invalidateQueries({ queryKey: ['stockSummaries'] });
-      setIsNewTransferModalOpen(false);
-      setSuccessMsg(`Transfer ${data.transferNumber} initiated successfully.`);
-      setTimeout(() => setSuccessMsg(null), 4000);
-      setTransferNotes('');
-      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ['transferHistory'] });
+      const targetName = dir === 'to_store' ? 'Store' : 'Godown';
+      setSuccessMsg(`Moved ${res.movedCount} × ${productName} to ${targetName}.`);
+      setErrorMsg(null);
+      setTimeout(() => setSuccessMsg(null), 4500);
     },
-    onError: (err: Error) => {
-      setFormError(err.message);
-    }
+    onError: (err: unknown) => {
+      setErrorMsg(err instanceof Error ? err.message : 'Transfer failed');
+      setTimeout(() => setErrorMsg(null), 5000);
+    },
   });
 
-  const completeTransferMutation = useMutation({
-    mutationFn: (id: string) => transferService.completeTransfer(id),
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ['transfers'] });
-      queryClient.invalidateQueries({ queryKey: ['stockSummaries'] });
-      setSuccessMsg(`Transfer ${updated.transferNumber} marked as completed.`);
-      setTimeout(() => setSuccessMsg(null), 4000);
+  const handleScanToMove = useCallback(
+    async (decodedText: string): Promise<ScanFeedback> => {
+      const clean = decodedText.trim().toUpperCase();
+      if (!clean) return { ok: false, message: 'Scan a valid tag' };
+
+      const targetDir = direction;
+      const targetLoc = targetDir === 'to_store' ? storeLocation : godownLocation;
+      const targetLabel = targetDir === 'to_store' ? 'Store' : 'Godown';
+
+      if (!targetLoc) {
+        return { ok: false, message: `${targetLabel} location not configured` };
+      }
+
+      try {
+        const item = await inventoryService.lookupItemByQr(clean);
+        if (!item) return { ok: false, message: 'Tag not found' };
+
+        const status = (item.status || '').toLowerCase();
+        if (status !== 'available') {
+          return {
+            ok: false,
+            message: status === 'sold' ? 'Already sold' : 'Item is unavailable',
+          };
+        }
+
+        const currentLoc = (item.location || '').toLowerCase();
+        if (
+          (targetDir === 'to_store' && currentLoc === 'store') ||
+          (targetDir === 'to_godown' && currentLoc === 'godown')
+        ) {
+          return { ok: false, message: `Already in ${targetLabel}` };
+        }
+
+        await inventoryService.transferItem(item.id, targetLoc.id);
+        setScanMovedCount(c => c + 1);
+        queryClient.invalidateQueries({ queryKey: ['inventoryItems'] });
+        queryClient.invalidateQueries({ queryKey: ['stockSummaries'] });
+        queryClient.invalidateQueries({ queryKey: ['transferHistory'] });
+        return {
+          ok: true,
+          message: `Moved ${item.productName || clean} to ${targetLabel}`,
+        };
+      } catch (err: unknown) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : 'Could not move item',
+        };
+      }
     },
-    onError: (err: Error) => {
-      setSuccessMsg(null);
-      alert(err.message);
-    }
-  });
+    [direction, storeLocation, godownLocation, queryClient],
+  );
 
-  const handleSourceChange = (newSource: LocationType) => {
-    setSourceLoc(newSource);
-    // Auto-swap destination so source != destination
-    setDestLoc(newSource === 'store' ? 'godown' : 'store');
+  const totalStoreStock = stockSummaries.reduce((sum, s) => sum + Number(s.storeQty || 0), 0);
+  const totalGodownStock = stockSummaries.reduce((sum, s) => sum + Number(s.godownQty || 0), 0);
+
+  const transferableProducts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return stockSummaries
+      .filter(s => {
+        const sourceQty = direction === 'to_store' ? s.godownQty : s.storeQty;
+        if (sourceQty <= 0) return false;
+        if (!q) return true;
+        const meta = productsById.get(s.productId);
+        return (
+          s.productName.toLowerCase().includes(q) ||
+          s.sku.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q) ||
+          (meta?.size && meta.size.toLowerCase().includes(q)) ||
+          (meta?.color && meta.color.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        // Put Store-empty items first when refilling from Godown
+        if (direction === 'to_store') {
+          const aEmpty = a.storeQty === 0 ? 0 : 1;
+          const bEmpty = b.storeQty === 0 ? 0 : 1;
+          if (aEmpty !== bEmpty) return aEmpty - bEmpty;
+        }
+        return a.productName.localeCompare(b.productName);
+      });
+  }, [stockSummaries, direction, searchTerm, productsById]);
+
+  const getSelectedQty = (productId: string, maxQty: number) => {
+    const stored = moveQtyMap[productId];
+    if (!stored || stored < 1) return Math.min(5, maxQty);
+    return Math.min(stored, maxQty);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-
-    if (sourceLoc === destLoc) {
-      setFormError('Source and destination cannot be identical.');
-      return;
-    }
-    if (!selectedProductId) {
-      setFormError('Please choose a product to transfer.');
-      return;
-    }
-    if (transferQty <= 0) {
-      setFormError('Transfer quantity must be at least 1.');
-      return;
-    }
-    if (transferQty > availableAtSource) {
-      setFormError(`Cannot transfer ${transferQty} units. Only ${availableAtSource} available at ${sourceLoc.toUpperCase()}.`);
-      return;
-    }
-
-    createTransferMutation.mutate();
-  };
-
-  const filteredTransfers = transfers.filter(t => {
+  if (!canTransfer) {
     return (
-      t.transferNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.items.some(i => i.productName.toLowerCase().includes(searchTerm.toLowerCase()))
+      <div className="p-6">
+        <EmptyState
+          title="Owner Only"
+          description="Only owners can move stock between Store and Godown."
+        />
+      </div>
     );
-  });
+  }
 
   return (
-    <div className="space-y-6">
+    <div className={embedded ? 'space-y-4' : 'space-y-6'}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            Stock Transfers
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Dispatch, track, and receive inventory movements between Central Godown and Retail Store.
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {!embedded ? (
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              Move Stock
+            </h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Move batches by quantity or scan QR tags to move between Godown and Store.
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Move batches by quantity or scan QR tags to move between Godown and Store.
           </p>
-        </div>
+        )}
 
         <Button
           size="sm"
           onClick={() => {
-            if (summaries.length > 0 && !selectedProductId) {
-              setSelectedProductId(summaries[0].productId);
-            }
-            setIsNewTransferModalOpen(true);
+            setScanMovedCount(0);
+            setIsScannerOpen(true);
           }}
-          icon={<Plus className="w-3.5 h-3.5" />}
+          icon={<Camera className="w-4 h-4" />}
+          className="min-h-[42px] sm:min-h-[36px] shrink-0"
         >
-          Initiate Transfer
+          Scan to {direction === 'to_store' ? 'Move to Store' : 'Move to Godown'}
         </Button>
       </div>
 
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Search and Filters */}
-      <div className="bg-white p-3.5 rounded-xl border border-slate-200">
-        <div className="relative max-w-md">
+      {errorMsg && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Summary Chips */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
+            <Warehouse className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-slate-500 font-medium">In Godown</div>
+            <div className="text-base sm:text-lg font-bold font-mono text-slate-900">
+              {totalGodownStock} pcs
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
+            <Store className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] text-slate-500 font-medium">In Store</div>
+            <div className="text-base sm:text-lg font-bold font-mono text-slate-900">
+              {totalStoreStock} pcs
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Direction Switcher & Search */}
+      <div className="flex flex-col sm:flex-row gap-3 bg-white p-3.5 rounded-xl border border-slate-200 items-stretch sm:items-center justify-between">
+        <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-lg text-xs font-semibold w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setDirection('to_store')}
+            className={`min-w-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md transition ${
+              direction === 'to_store'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Warehouse className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="truncate">Godown → Store</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDirection('to_godown')}
+            className={`min-w-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md transition ${
+              direction === 'to_godown'
+                ? 'bg-white text-amber-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span className="truncate">Store → Godown</span>
+          </button>
+        </div>
+
+        <div className="relative w-full sm:w-auto sm:min-w-[240px]">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by transfer number or product name..."
+            placeholder="Search product, size, or SKU..."
             className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
           />
         </div>
       </div>
 
-      {/* Transfers List */}
+      {/* Bulk Move by Product */}
       <Card>
         <CardHeader
-          title="Transfer Logs"
-          subtitle={`Showing ${filteredTransfers.length} recorded stock transfers`}
+          title={
+            direction === 'to_store'
+              ? `Ready in Godown (${transferableProducts.length})`
+              : `In Store (${transferableProducts.length})`
+          }
+          subtitle="Choose quantity to move in one tap"
         />
         <CardContent className="p-0">
-          {isLoading ? (
-            <LoadingState message="Fetching transfer records..." />
-          ) : filteredTransfers.length === 0 ? (
+          {isSummariesLoading ? (
+            <LoadingState message="Loading stock..." />
+          ) : transferableProducts.length === 0 ? (
             <div className="p-6">
               <EmptyState
-                title="No transfers found"
-                description="Initiate a transfer to move units between Store and Godown."
-                action={
-                  <Button size="sm" onClick={() => setIsNewTransferModalOpen(true)}>
-                    New Transfer
-                  </Button>
+                title={
+                  direction === 'to_store' ? 'Nothing waiting in Godown' : 'Nothing to move back'
+                }
+                description={
+                  direction === 'to_store'
+                    ? 'All available stock is already in Store or not added yet.'
+                    : 'No available Store items found for that search.'
                 }
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
-                  <tr>
-                    <th className="py-3 px-4">Transfer #</th>
-                    <th className="py-3 px-4">Source &rarr; Destination</th>
-                    <th className="py-3 px-4">Items Transferred</th>
-                    <th className="py-3 px-4 text-center">Total Units</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4">Initiated By</th>
-                    <th className="py-3 px-4 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredTransfers.map((trf) => (
-                    <tr key={trf.id} className="hover:bg-slate-50/70 transition">
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                        {trf.transferNumber}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold capitalize text-slate-800">
-                            {trf.sourceLocation}
-                          </span>
-                          <ArrowRight className="w-3 h-3 text-slate-400" />
-                          <span className="font-semibold capitalize text-blue-700">
-                            {trf.destinationLocation}
-                          </span>
-                        </div>
-                        {trf.notes && (
-                          <div className="text-[11px] text-slate-400 truncate max-w-xs">{trf.notes}</div>
+            <div className="divide-y divide-slate-100">
+              {transferableProducts.map(s => {
+                const meta = productsById.get(s.productId);
+                const sourceQty = direction === 'to_store' ? s.godownQty : s.storeQty;
+                const qty = getSelectedQty(s.productId, sourceQty);
+                const needsRefill = direction === 'to_store' && s.storeQty === 0 && s.godownQty > 0;
+                const isMovingThis =
+                  bulkTransferMutation.isPending &&
+                  bulkTransferMutation.variables?.productId === s.productId;
+
+                return (
+                  <div
+                    key={s.productId}
+                    className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-semibold text-slate-900 break-words">
+                          {s.productName}
+                        </h4>
+                        {needsRefill && (
+                          <Badge variant="warning">Needs Refill</Badge>
                         )}
-                      </td>
-                      <td className="py-3 px-4">
-                        {trf.items.map((i, idx) => (
-                          <div key={idx} className="text-slate-700">
-                            <strong>{i.quantity}x</strong> {i.productName}
-                          </div>
-                        ))}
-                      </td>
-                      <td className="py-3 px-4 text-center font-bold text-slate-900">
-                        {trf.totalItems} pcs
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <Badge
-                          variant={
-                            trf.status === 'completed'
-                              ? 'success'
-                              : trf.status === 'in_transit'
-                              ? 'info'
-                              : 'warning'
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span className="font-mono break-all">{s.sku}</span>
+                        {(meta?.size || meta?.color) && (
+                          <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
+                            {[meta.size, meta.color].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                          <Warehouse className="w-3 h-3" />
+                          {s.godownQty} Godown
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-semibold">
+                          <Store className="w-3 h-3" />
+                          {s.storeQty} Store
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Quantity Controls + Move Button */}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-[11px] font-semibold">
+                        {[1, 5, 10].map(preset =>
+                          sourceQty >= preset ? (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() =>
+                                setMoveQtyMap(prev => ({ ...prev, [s.productId]: preset }))
+                              }
+                              className={`px-2 py-1 rounded transition ${
+                                qty === preset
+                                  ? 'bg-white text-blue-700 shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ) : null,
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMoveQtyMap(prev => ({ ...prev, [s.productId]: sourceQty }))
                           }
+                          className={`px-2 py-1 rounded transition ${
+                            qty === sourceQty
+                              ? 'bg-white text-blue-700 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
                         >
-                          {trf.status.replace('_', ' ').toUpperCase()}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        <div>{trf.initiatedBy}</div>
-                        <div className="text-[10px] text-slate-400">
-                          {new Date(trf.createdAt).toLocaleDateString()}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        {trf.status === 'in_transit' ? (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => completeTransferMutation.mutate(trf.id)}
-                            loading={completeTransferMutation.isPending}
-                            icon={<Check className="w-3.5 h-3.5" />}
-                          >
-                            Receive & Stock
-                          </Button>
-                        ) : trf.status === 'completed' ? (
-                          <span className="text-[11px] font-semibold text-emerald-600 flex items-center justify-end gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Stocked
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-xs">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          All ({sourceQty})
+                        </button>
+                      </div>
+
+                      <input
+                        type="number"
+                        min={1}
+                        max={sourceQty}
+                        value={qty}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10) || 1;
+                          setMoveQtyMap(prev => ({
+                            ...prev,
+                            [s.productId]: Math.max(1, Math.min(sourceQty, parsed)),
+                          }));
+                        }}
+                        aria-label={`Quantity to move for ${s.productName}`}
+                        className="w-16 px-2 py-1.5 text-xs text-center font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={isMovingThis}
+                        disabled={bulkTransferMutation.isPending}
+                        onClick={() =>
+                          bulkTransferMutation.mutate({
+                            productId: s.productId,
+                            productName: s.productName,
+                            quantity: qty,
+                            dir: direction,
+                          })
+                        }
+                        icon={<ArrowRightLeft className="w-3.5 h-3.5" />}
+                        className="min-h-[38px]"
+                      >
+                        Move {qty} to {direction === 'to_store' ? 'Store' : 'Godown'}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </CardContent>
       </Card>
 
-      {/* New Transfer Modal */}
-      <Modal
-        isOpen={isNewTransferModalOpen}
-        onClose={() => setIsNewTransferModalOpen(false)}
-        title="Initiate Stock Movement"
-        subtitle="Transfer physical inventory between Retail Store and Central Godown"
-      >
-        <form onSubmit={handleCreateSubmit} className="space-y-4">
-          {formError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-2 text-xs text-rose-700">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-              <span>{formError}</span>
+      {/* Persistent Transfer History (OWNER only) */}
+      <Card>
+        <CardHeader
+          title="Transfer History"
+          action={
+            <div className="flex items-center gap-1 text-xs text-slate-500 font-medium">
+              <History className="w-3.5 h-3.5 text-slate-400" />
+              <span>{historyData?.total || 0}</span>
             </div>
+          }
+        />
+        <CardContent className="p-0">
+          {isHistoryLoading ? (
+            <LoadingState message="Loading history..." />
+          ) : !historyData || historyData.transfers.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                title="No transfers yet"
+                description="Past movements between Store and Godown will appear here."
+              />
+            </div>
+          ) : (
+            <>
+              {/* Mobile History Cards (< md) */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {historyData.transfers.map(t => (
+                  <div key={t.id} className="p-4 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-blue-700 break-all">
+                        {t.inventoryItem?.itemCode || '—'}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        {new Date(t.transferredAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 break-words">
+                        {t.inventoryItem?.product?.name || 'Product'}
+                      </div>
+                      {(t.inventoryItem?.product?.size || t.inventoryItem?.product?.color) && (
+                        <div className="text-[11px] text-slate-500">
+                          {[t.inventoryItem?.product?.size, t.inventoryItem?.product?.color]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant={t.sourceLocation?.type === 'STORE' ? 'info' : 'warning'}>
+                          {t.sourceLocation?.type === 'STORE' ? 'Store' : 'Godown'}
+                        </Badge>
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <Badge
+                          variant={t.destinationLocation?.type === 'STORE' ? 'info' : 'warning'}
+                        >
+                          {t.destinationLocation?.type === 'STORE' ? 'Store' : 'Godown'}
+                        </Badge>
+                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        By {t.transferredByUser?.fullName || t.transferredByUser?.email || 'Owner'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop History Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                    <tr>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Item Code</th>
+                      <th className="py-3 px-4">Product</th>
+                      <th className="py-3 px-4">From</th>
+                      <th className="py-3 px-4 text-center"></th>
+                      <th className="py-3 px-4">To</th>
+                      <th className="py-3 px-4">By</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {historyData.transfers.map(t => (
+                      <tr key={t.id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">
+                          {new Date(t.transferredAt).toLocaleString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                        <td className="py-3 px-4 font-mono font-semibold text-blue-700">
+                          {t.inventoryItem?.itemCode || '—'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900">
+                            {t.inventoryItem?.product?.name || 'Product'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            {t.inventoryItem?.product?.sku || ''}
+                            {(t.inventoryItem?.product?.size || t.inventoryItem?.product?.color) && (
+                              <span className="font-sans text-slate-600 ml-1">
+                                (
+                                {[t.inventoryItem.product.size, t.inventoryItem.product.color]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                                )
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant={t.sourceLocation?.type === 'STORE' ? 'info' : 'warning'}>
+                            {t.sourceLocation?.type === 'STORE' ? 'Store' : 'Godown'}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-center text-slate-400">
+                          <ArrowRight className="w-4 h-4 mx-auto text-slate-400" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge
+                            variant={t.destinationLocation?.type === 'STORE' ? 'info' : 'warning'}
+                          >
+                            {t.destinationLocation?.type === 'STORE' ? 'Store' : 'Godown'}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-800">
+                          {t.transferredByUser?.fullName || t.transferredByUser?.email || 'Owner'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
+        </CardContent>
+      </Card>
 
-          {/* Locations */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Select
-              label="Source Location"
-              value={sourceLoc}
-              onChange={(e) => handleSourceChange(e.target.value as LocationType)}
-              options={[
-                { label: 'Central Godown (GDN-01)', value: 'godown' },
-                { label: 'Main Retail Store (STR-01)', value: 'store' }
-              ]}
-              required
-            />
-
-            <Select
-              label="Destination Location"
-              value={destLoc}
-              onChange={(e) => setDestLoc(e.target.value as LocationType)}
-              options={[
-                { label: 'Main Retail Store (STR-01)', value: 'store' },
-                { label: 'Central Godown (GDN-01)', value: 'godown' }
-              ]}
-              required
-            />
-          </div>
-
-          {/* Product selector */}
-          <Select
-            label="Product to Move"
-            value={selectedProductId}
-            onChange={(e) => setSelectedProductId(e.target.value)}
-            options={summaries.map(s => ({
-              label: `${s.productName} (${s.sku}) — Available at ${sourceLoc.toUpperCase()}: ${
-                sourceLoc === 'store' ? s.storeQty : s.godownQty
-              } pcs`,
-              value: s.productId
-            }))}
-            required
-          />
-
-          {/* Quantity */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Transfer Quantity (Max available: {availableAtSource})
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={availableAtSource || 1}
-              value={transferQty}
-              onChange={(e) => setTransferQty(parseInt(e.target.value) || 1)}
-              className="w-full text-sm rounded-lg border border-slate-300 p-2 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Transfer Notes / Reason (Optional)
-            </label>
-            <textarea
-              rows={2}
-              value={transferNotes}
-              onChange={(e) => setTransferNotes(e.target.value)}
-              placeholder="e.g. Replenishing retail counter display ahead of weekend sale"
-              className="w-full text-xs p-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsNewTransferModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              loading={createTransferMutation.isPending}
-            >
-              Dispatch Transfer
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      {/* Continuous Scan-to-Move QR Scanner */}
+      <QrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScanSuccess={handleScanToMove}
+        continuous={true}
+        doneLabel={`Done (${scanMovedCount} moved)`}
+        title={direction === 'to_store' ? 'Scan to Move → Store' : 'Scan to Move → Godown'}
+        description={`Scan item tags to move them directly to ${
+          direction === 'to_store' ? 'Store' : 'Godown'
+        }`}
+      />
     </div>
   );
 };

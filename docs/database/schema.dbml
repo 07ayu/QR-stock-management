@@ -1,0 +1,91 @@
+// DBML (Database Markup Language) for Stock Management System
+// Visualizable at https://dbdiagram.io
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  email varchar(255) [not null, unique, note: 'User login email address']
+  password_hash varchar(255) [not null, note: 'Bcrypt hashed password (hidden from queries by default)']
+  role user_role_enum [not null, default: 'SALES_PERSON', note: 'OWNER | SALES_PERSON']
+  full_name varchar(150) [not null, note: 'Full legal/display name']
+  is_active boolean [not null, default: true, note: 'Account activation status']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'System users and role-based permissions'
+}
+
+Table categories {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name varchar(100) [not null, unique, note: 'Unique category title']
+  description text [null, note: 'Optional category explanation']
+  is_active boolean [not null, default: true, note: 'Soft status flag']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'Hierarchical product groupings and classifications'
+}
+
+Table locations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(50) [not null, unique, note: 'Short unique code (e.g., WH-01, STORE-MAIN)']
+  name varchar(150) [not null, note: 'Human-readable location name']
+  type location_type_enum [not null, note: 'STORE | GODOWN']
+  address text [null, note: 'Physical warehouse or store address']
+  is_active boolean [not null, default: true, note: 'Active operations flag']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'Physical facilities where inventory is housed (Stores and Godowns)'
+}
+
+Table products {
+  id uuid [pk, default: `gen_random_uuid()`]
+  sku varchar(80) [not null, unique, note: 'Stock Keeping Unit identifier']
+  name varchar(200) [not null, note: 'Product title / name']
+  description text [null, note: 'Detailed description / specifications']
+  category_id uuid [not null, ref: > categories.id, note: 'Foreign key to categories table']
+  default_selling_price numeric(12, 2) [not null, note: 'Standard base selling price']
+  is_active boolean [not null, default: true, note: 'Catalog active toggle']
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'Master product catalog definitions'
+}
+
+Table inventory_items {
+  id uuid [pk, default: `gen_random_uuid()`]
+  item_code varchar(80) [not null, unique, note: 'Serialized unit identifier printed on QR label']
+  product_id uuid [not null, ref: > products.id, note: 'Parent product reference']
+  location_id uuid [null, ref: > locations.id, note: 'Current physical store/godown (null if in transit or sold)']
+  purchase_cost numeric(12, 2) [not null, note: 'Historical acquisition cost for this specific unit']
+  selling_price_at_receipt numeric(12, 2) [not null, note: 'Selling price recorded when unit arrived']
+  status inventory_item_status_enum [not null, default: 'AVAILABLE', note: 'AVAILABLE | SOLD | DAMAGED | RETURNED']
+  received_at timestamptz [not null, default: `CURRENT_TIMESTAMP`, note: 'Timestamp when item was physically checked in']
+  created_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz [not null, default: `CURRENT_TIMESTAMP`]
+
+  Note: 'Item-level serialized stock tracking (individual units with QR codes)'
+}
+
+Enum user_role_enum {
+  OWNER
+  SALES_PERSON
+}
+
+Enum location_type_enum {
+  STORE
+  GODOWN
+}
+
+Enum inventory_item_status_enum {
+  AVAILABLE
+  SOLD
+  DAMAGED
+  RETURNED
+}
+
+// Relationships
+Ref: products.category_id > categories.id [delete: restrict]
+Ref: inventory_items.product_id > products.id [delete: restrict]
+Ref: inventory_items.location_id > locations.id [delete: restrict]
+

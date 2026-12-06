@@ -1,70 +1,116 @@
 import React, { useState, useEffect } from 'react';
 import type { User, UserRole, LocationType } from '../types';
-import { DEMO_USERS } from '../services/mockData';
 import { AuthContext } from './authContextDefinition';
+import { authService, type AuthUserResponse } from '../services/authService';
+
+function mapAuthUserToClientUser(apiUser: AuthUserResponse): User {
+  return {
+    id: apiUser.id,
+    name: apiUser.fullName || apiUser.email.split('@')[0],
+    email: apiUser.email,
+    role: apiUser.role as UserRole,
+    isActive: apiUser.isActive,
+    defaultLocation: 'store',
+  };
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
+    if (typeof localStorage === 'undefined') return null;
+    const token = localStorage.getItem('sm_auth_token');
     const saved = localStorage.getItem('sm_current_user');
+    if (!token) {
+      if (saved) localStorage.removeItem('sm_current_user');
+      return null;
+    }
     if (saved) {
       try {
         return JSON.parse(saved);
       } catch {
-        return DEMO_USERS[0];
+        return null;
       }
     }
-    return DEMO_USERS[0];
+    return null;
   });
 
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    return typeof localStorage !== 'undefined' && !!localStorage.getItem('sm_auth_token');
+  });
   const [currentLocation, setCurrentLocation] = useState<LocationType>('store');
-  const isDemoMode = true; // Backend auth endpoints pending
+  const isDemoMode = false;
 
   useEffect(() => {
-    if (user) {
-      localStorage.setItem('sm_current_user', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('sm_current_user');
+    const token = localStorage.getItem('sm_auth_token');
+    if (!token) {
+      return;
     }
-  }, [user]);
 
-  const switchRole = (newRole: UserRole) => {
-    const target = DEMO_USERS.find(u => u.role === newRole) || {
-      id: `usr_${newRole}`,
-      name: newRole === 'admin' ? 'Admin User' : 'Store Employee',
-      email: `${newRole}@stockmgmt.local`,
-      role: newRole,
-      defaultLocation: 'store'
-    };
-    setUser(target);
-  };
+    let isMounted = true;
+    authService.getProfile()
+      .then((profile) => {
+        if (!isMounted) return;
+        if (profile && profile.isActive) {
+          const clientUser = mapAuthUserToClientUser(profile);
+          setUser(clientUser);
+          localStorage.setItem('sm_current_user', JSON.stringify(clientUser));
+        } else {
+          localStorage.removeItem('sm_auth_token');
+          localStorage.removeItem('sm_current_user');
+          setUser(null);
+        }
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        console.warn('Session restoration failed:', err);
+        localStorage.removeItem('sm_auth_token');
+        localStorage.removeItem('sm_current_user');
+        setUser(null);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      });
 
-  const login = async (email: string, preferredRole: UserRole = 'admin'): Promise<boolean> => {
-    const matched = DEMO_USERS.find(u => u.email.toLowerCase() === email.toLowerCase()) || {
-      id: `usr_${Date.now()}`,
-      name: email.split('@')[0],
-      email,
-      role: preferredRole,
-      defaultLocation: 'store'
+    return () => {
+      isMounted = false;
     };
-    setUser(matched);
-    return true;
+  }, []);
+
+  const login = async (email: string, password: string): Promise<boolean> => {
+    const response = await authService.login({ email, password });
+    if (response?.accessToken && response?.user) {
+      localStorage.setItem('sm_auth_token', response.accessToken);
+      const clientUser = mapAuthUserToClientUser(response.user);
+      localStorage.setItem('sm_current_user', JSON.stringify(clientUser));
+      setUser(clientUser);
+      return true;
+    }
+    throw new Error('Authentication response was invalid.');
   };
 
   const logout = () => {
+    localStorage.removeItem('sm_auth_token');
+    localStorage.removeItem('sm_current_user');
     setUser(null);
+  };
+
+  const switchRole = (newRole: UserRole) => {
+    console.warn(`Role switching to ${newRole} is disabled in production authentication mode. Please log in with the corresponding credentials.`);
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        role: user?.role || 'employee',
+        role: user?.role || 'SALES_PERSON',
         currentLocation,
         setCurrentLocation,
         switchRole,
         login,
         logout,
-        isDemoMode
+        isLoading,
+        isDemoMode,
       }}
     >
       {children}

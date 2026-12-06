@@ -1,78 +1,152 @@
-import type { Sale, SaleItem, PaymentMethod, LocationType } from '../types';
-import { DEMO_SALES } from './mockData';
-import { checkOnlineStatus } from './apiClient';
-import { invoiceService } from './invoiceService';
-
-let localSales = [...DEMO_SALES];
+import { checkOnlineStatus, apiRequest } from './apiClient';
 
 export interface CreateSaleInput {
+  customerName?: string;
+  customerPhone?: string;
+  items: Array<{
+    itemId: string;
+    salePrice?: number;
+  }>;
+  discountType?: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  discountValue?: number;
+}
+
+export interface SaleLineItem {
+  id: string;
+  salePrice: string;
+  allocatedDiscount?: string;
+  purchaseCostSnapshot?: string;
+  grossProfitSnapshot?: string;
+  inventoryItem: {
+    id: string;
+    itemCode: string;
+    product?: {
+      id: string;
+      sku: string;
+      name: string;
+      size?: string | null;
+      color?: string | null;
+      category?: { name: string };
+    };
+    location?: {
+      id: string;
+      name: string;
+      type: string;
+    };
+  };
+}
+
+export interface SaleRecord {
+  id: string;
+  saleNumber: string;
   customerName: string;
   customerPhone: string;
-  location: LocationType;
-  items: SaleItem[];
-  paymentMethod: PaymentMethod;
-  discount?: number;
-  soldBy: string;
+  subtotal: string;
+  discountType?: 'PERCENTAGE' | 'FIXED_AMOUNT' | null;
+  discountValue?: string;
+  discountAmount?: string;
+  totalAmount: string;
+  soldAt: string;
+  createdAt: string;
+  soldByUser: {
+    id: string;
+    fullName: string;
+    email: string;
+    role: string;
+  };
+  items: SaleLineItem[];
+  totalCost?: string;
+  grossProfit?: string;
+}
+
+export interface SaleListResponse {
+  sales: SaleRecord[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export const saleService = {
-  async getSales(): Promise<Sale[]> {
-    return [...localSales];
+  /**
+   * Fetch paginated sales ledger from real backend.
+   */
+  async getSales(params?: {
+    saleNumber?: string;
+    customerPhone?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<SaleListResponse> {
+    try {
+      const searchParams = new URLSearchParams();
+      if (params?.saleNumber) searchParams.set('saleNumber', params.saleNumber.trim());
+      if (params?.customerPhone) searchParams.set('customerPhone', params.customerPhone.trim());
+      if (params?.limit) searchParams.set('limit', String(params.limit));
+      if (params?.offset) searchParams.set('offset', String(params.offset));
+
+      const qs = searchParams.toString();
+      const res = await apiRequest<SaleListResponse>(`/sales${qs ? `?${qs}` : ''}`);
+      if (res && Array.isArray(res.sales)) {
+        return res;
+      }
+    } catch (err) {
+      console.error('Failed to fetch sales from API:', err);
+    }
+
+    return {
+      sales: [],
+      total: 0,
+      limit: params?.limit || 50,
+      offset: params?.offset || 0,
+    };
   },
 
-  async recordSale(input: CreateSaleInput): Promise<Sale> {
+  /**
+   * Fetch single sale by UUID or sale number.
+   */
+  async getSaleById(id: string): Promise<SaleRecord | null> {
+    try {
+      return await apiRequest<SaleRecord>(`/sales/${encodeURIComponent(id)}`);
+    } catch (err) {
+      console.error(`Failed to fetch sale ${id}:`, err);
+      return null;
+    }
+  },
+
+  /**
+   * Execute transactional sale checkout on backend.
+   * Atomically verifies items at STORE and marks them SOLD.
+   * Transmits Idempotency-Key header to prevent duplicate sale records.
+   */
+  async recordSale(input: CreateSaleInput): Promise<SaleRecord> {
     checkOnlineStatus();
 
-    if (!input.customerName.trim()) {
-      throw new Error('Customer name is required.');
-    }
-    if (!input.customerPhone.trim()) {
-      throw new Error('Customer phone number is required.');
-    }
     if (!input.items || input.items.length === 0) {
-      throw new Error('Sale must contain at least one item.');
+      throw new Error('Cart is empty. Scan at least one item to proceed.');
     }
 
-    const subtotal = input.items.reduce((acc, item) => acc + item.totalPrice, 0);
-    const discount = Number(input.discount) || 0;
-    const taxableAmount = Math.max(0, subtotal - discount);
-    const tax = Number((taxableAmount * 0.18).toFixed(2)); // Standard 18% GST calculation
-    const grandTotal = Number((taxableAmount + tax).toFixed(2));
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `sale-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
-    const saleId = `sale_${Date.now()}`;
-    const saleNumber = `SAL-${new Date().getFullYear()}-${String(localSales.length + 195).padStart(4, '0')}`;
-    const invoiceNumber = `INV-${new Date().getFullYear()}-${String(localSales.length + 195).padStart(4, '0')}`;
+    const trimmedName = input.customerName?.trim();
+    const trimmedPhone = input.customerPhone?.trim();
 
-    // Auto-create matching invoice
-    const invoice = await invoiceService.generateInvoice({
-      saleId,
-      saleNumber,
-      invoiceNumber,
-      customerName: input.customerName.trim(),
-      customerPhone: input.customerPhone.trim(),
-      amount: grandTotal,
-      itemsCount: input.items.length
+    return apiRequest<SaleRecord>('/sales', {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({
+        customerName: trimmedName || undefined,
+        customerPhone: trimmedPhone || undefined,
+        items: input.items.map((i) => ({
+          itemId: i.itemId.trim(),
+          salePrice: i.salePrice !== undefined ? Number(i.salePrice) : undefined,
+        })),
+        discountType: input.discountType,
+        discountValue: input.discountValue !== undefined ? Number(input.discountValue) : undefined,
+      }),
     });
-
-    const newSale: Sale = {
-      id: saleId,
-      saleNumber,
-      customerName: input.customerName.trim(),
-      customerPhone: input.customerPhone.trim(),
-      location: input.location,
-      items: input.items,
-      subtotal,
-      tax,
-      discount,
-      grandTotal,
-      paymentMethod: input.paymentMethod,
-      status: 'completed',
-      soldBy: input.soldBy,
-      createdAt: new Date().toISOString(),
-      invoiceId: invoice.id
-    };
-
-    localSales = [newSale, ...localSales];
-    return newSale;
-  }
+  },
 };

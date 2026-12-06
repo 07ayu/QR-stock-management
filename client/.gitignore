@@ -9,8 +9,16 @@ lerna-debug.log*
 
 node_modules
 dist
+dev-dist
 dist-ssr
+coverage
+*.tsbuildinfo
 *.local
+
+# Environment files
+.env
+.env.*
+!.env.example
 
 # Editor directories and files
 .vscode/*

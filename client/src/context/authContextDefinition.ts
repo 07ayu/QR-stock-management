@@ -6,9 +6,10 @@ export interface AuthContextType {
   role: UserRole;
   currentLocation: LocationType;
   setCurrentLocation: (loc: LocationType) => void;
-  switchRole: (role: UserRole) => void;
-  login: (email: string, role?: UserRole) => Promise<boolean>;
+  switchRole?: (role: UserRole) => void;
+  login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
+  isLoading: boolean;
   isDemoMode: boolean;
 }
 

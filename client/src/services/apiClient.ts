@@ -38,7 +38,7 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  // Demo token header ready for NestJS JWT / session auth
+  // Attach stored JWT token if present
   const token = localStorage.getItem('sm_auth_token');
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -51,14 +51,38 @@ export async function apiRequest<T>(
     });
 
     if (!res.ok) {
-      let errorData;
+      const isAuthRequest = endpoint.includes('/auth/login') || endpoint.includes('/auth/me');
+      if (res.status === 401 && !isAuthRequest) {
+        localStorage.removeItem('sm_auth_token');
+        localStorage.removeItem('sm_current_user');
+        if (
+          typeof window !== 'undefined' &&
+          !window.location.pathname.startsWith('/login')
+        ) {
+          window.location.href = '/login';
+        }
+      }
+
+      let errorData: any;
       try {
         errorData = await res.json();
       } catch {
         errorData = await res.text();
       }
+
+      let message = `HTTP ${res.status}: ${res.statusText}`;
+      if (errorData) {
+        if (typeof errorData === 'string') {
+          message = errorData;
+        } else if (Array.isArray(errorData.message)) {
+          message = errorData.message.join(', ');
+        } else if (typeof errorData.message === 'string') {
+          message = errorData.message;
+        }
+      }
+
       throw new ApiError(
-        errorData?.message || `HTTP ${res.status}: ${res.statusText}`, 
+        message, 
         res.status, 
         errorData
       );
@@ -81,18 +105,20 @@ export async function apiRequest<T>(
  * Documents endpoints expected from the NestJS server.
  */
 export const BACKEND_ENDPOINT_REGISTRY = {
-  health: { endpoint: '/', method: 'GET', status: 'available' },
-  authLogin: { endpoint: '/auth/login', method: 'POST', status: 'pending_backend' },
-  authMe: { endpoint: '/auth/me', method: 'GET', status: 'pending_backend' },
-  productsList: { endpoint: '/products', method: 'GET', status: 'pending_backend' },
-  productsCreate: { endpoint: '/products', method: 'POST', status: 'pending_backend' },
-  inventorySummary: { endpoint: '/inventory/summary', method: 'GET', status: 'pending_backend' },
-  inventoryItems: { endpoint: '/inventory/items', method: 'GET', status: 'pending_backend' },
-  inventoryItemLookup: { endpoint: '/inventory/items/lookup-qr', method: 'GET', status: 'pending_backend' },
-  transfersList: { endpoint: '/transfers', method: 'GET', status: 'pending_backend' },
-  transfersCreate: { endpoint: '/transfers', method: 'POST', status: 'pending_backend' },
-  salesList: { endpoint: '/sales', method: 'GET', status: 'pending_backend' },
-  salesCreate: { endpoint: '/sales', method: 'POST', status: 'pending_backend' },
-  invoicesList: { endpoint: '/invoices', method: 'GET', status: 'pending_backend' },
-  invoicesSendWhatsapp: { endpoint: '/invoices/:id/send-whatsapp', method: 'POST', status: 'pending_backend' },
+  health: { endpoint: '/health', method: 'GET', status: 'available' },
+  authLogin: { endpoint: '/auth/login', method: 'POST', status: 'available' },
+  authMe: { endpoint: '/auth/me', method: 'GET', status: 'available' },
+  categoriesList: { endpoint: '/categories', method: 'GET', status: 'available' },
+  categoriesCreate: { endpoint: '/categories', method: 'POST', status: 'available' },
+  locationsList: { endpoint: '/locations', method: 'GET', status: 'available' },
+  productsList: { endpoint: '/products', method: 'GET', status: 'available' },
+  productsCreate: { endpoint: '/products', method: 'POST', status: 'available' },
+  inventoryList: { endpoint: '/inventory-items', method: 'GET', status: 'available' },
+  inventoryIntake: { endpoint: '/inventory-items/bulk-create', method: 'POST', status: 'available' },
+  transfersList: { endpoint: '/transfers', method: 'GET', status: 'available' },
+  transfersCreate: { endpoint: '/transfers', method: 'POST', status: 'available' },
+  salesList: { endpoint: '/sales', method: 'GET', status: 'available' },
+  salesCreate: { endpoint: '/sales', method: 'POST', status: 'available' },
+  dashboardOwner: { endpoint: '/dashboard/owner', method: 'GET', status: 'available' },
+  dashboardSales: { endpoint: '/dashboard/sales', method: 'GET', status: 'available' },
 } as const;

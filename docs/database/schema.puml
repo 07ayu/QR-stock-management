@@ -1,0 +1,93 @@
+@startuml
+!theme plain
+skinparam roundcorner 8
+skinparam linetype ortho
+skinparam defaultFontName "Helvetica, Arial, sans-serif"
+skinparam defaultFontSize 12
+
+title Stock Management System - Database ERD
+
+enum UserRole {
+  OWNER
+  SALES_PERSON
+}
+
+enum LocationType {
+  STORE
+  GODOWN
+}
+
+enum InventoryItemStatus {
+  AVAILABLE
+  SOLD
+  DAMAGED
+  RETURNED
+}
+
+entity "users" as users {
+  * **id** : uuid <<PK>>
+  --
+  * email : varchar(255) <<UK>>
+  * password_hash : varchar(255)
+  * role : UserRole = SALES_PERSON
+  * full_name : varchar(150)
+  * is_active : boolean = true
+  * created_at : timestamp
+  * updated_at : timestamp
+}
+
+entity "categories" as categories {
+  * **id** : uuid <<PK>>
+  --
+  * name : varchar(100) <<UK>>
+  description : text
+  * is_active : boolean = true
+  * created_at : timestamp
+  * updated_at : timestamp
+}
+
+entity "locations" as locations {
+  * **id** : uuid <<PK>>
+  --
+  * code : varchar(50) <<UK>>
+  * name : varchar(150)
+  * type : LocationType
+  address : text
+  * is_active : boolean = true
+  * created_at : timestamp
+  * updated_at : timestamp
+}
+
+entity "products" as products {
+  * **id** : uuid <<PK>>
+  --
+  * sku : varchar(80) <<UK>>
+  * name : varchar(200)
+  description : text
+  * category_id : uuid <<FK>>
+  * default_selling_price : numeric(12,2)
+  * is_active : boolean = true
+  * created_at : timestamp
+  * updated_at : timestamp
+}
+
+entity "inventory_items" as inventory_items {
+  * **id** : uuid <<PK>>
+  --
+  * item_code : varchar(80) <<UK>>
+  * product_id : uuid <<FK>>
+  location_id : uuid <<FK>>
+  * purchase_cost : numeric(12,2)
+  * selling_price_at_receipt : numeric(12,2)
+  * status : InventoryItemStatus = AVAILABLE
+  * received_at : timestamptz
+  * created_at : timestamptz
+  * updated_at : timestamptz
+}
+
+categories ||--o{ products : "1 category has many products"
+products ||--o{ inventory_items : "1 product has many serialized items"
+locations ||--o{ inventory_items : "1 location houses many items"
+
+@enduml
+

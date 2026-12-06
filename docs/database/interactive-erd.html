@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stock Management System — Database ERD & Schema Visualizer</title>
+  <style>
+    :root {
+      --bg-primary: #0a0e17;
+      --bg-secondary: #111827;
+      --bg-tertiary: #1f2937;
+      --border-color: #374151;
+      --text-primary: #f9fafb;
+      --text-secondary: #9ca3af;
+      --accent-blue: #3b82f6;
+      --accent-purple: #8b5cf6;
+      --accent-amber: #f59e0b;
+      --accent-emerald: #10b981;
+      --accent-rose: #f43f5e;
+      --card-bg: #111827;
+    }
+
+    [data-theme="light"] {
+      --bg-primary: #f8fafc;
+      --bg-secondary: #ffffff;
+      --bg-tertiary: #e2e8f0;
+      --border-color: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #64748b;
+      --card-bg: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", sans-serif;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* Header Nav */
+    header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border-color);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      z-index: 20;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-badge {
+      width: 10px;
+      height: 32px;
+      border-radius: 4px;
+      background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+    }
+
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .tabs {
+      display: flex;
+      background: var(--bg-tertiary);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .tab-btn.active {
+      background: var(--accent-blue);
+      color: #fff;
+    }
+
+    .search-box {
+      position: relative;
+    }
+
+    .search-input {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 6px 12px 6px 32px;
+      font-size: 0.85rem;
+      color: var(--text-primary);
+      outline: none;
+      width: 220px;
+      transition: border-color 0.15s ease;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent-blue);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+    }
+
+    .btn {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      color: var(--text-primary);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--border-color);
+    }
+
+    /* Main Container */
+    main {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* Diagram Viewport */
+    .viewport {
+      flex: 1;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+      background-color: var(--bg-primary);
+    }
+
+    .viewport:active {
+      cursor: grabbing;
+    }
+
+    .svg-container {
+      position: absolute;
+      transform-origin: 0 0;
+      will-change: transform;
+      padding: 40px;
+    }
+
+    /* Controls Bar Overlay */
+    .controls-overlay {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 6px;
+      display: flex;
+      gap: 4px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+      z-index: 10;
+    }
+
+    .ctrl-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 1rem;
+      font-weight: bold;
+    }
+
+    .ctrl-btn:hover {
+      background: var(--bg-tertiary);
+    }
+
+    /* Inspector Side Drawer */
+    .inspector {
+      width: 380px;
+      background: var(--bg-secondary);
+      border-left: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 15;
+    }
+
+    .inspector.open {
+      transform: translateX(0);
+    }
+
+    .inspector-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .inspector-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 1.2rem;
+    }
+
+    .inspector-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      margin-right: 6px;
+    }
+    .badge-pk { background: #f59e0b; color: #000; }
+    .badge-fk { background: #3b82f6; color: #fff; }
+    .badge-uk { background: #059669; color: #fff; }
+
+    .prop-list {
+      list-style: none;
+      margin-top: 14px;
+    }
+
+    .prop-item {
+      padding: 10px 12px;
+      border-radius: 6px;
+      background: var(--bg-tertiary);
+      margin-bottom: 8px;
+      font-size: 0.85rem;
+    }
+
+    .prop-item-name {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .prop-item-type {
+      color: var(--accent-blue);
+      font-family: monospace;
+      font-size: 0.8rem;
+    }
+
+    .prop-item-desc {
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      margin-top: 4px;
+    }
+
+    /* Data Dictionary View */
+    .dictionary-view {
+      display: none;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      padding: 32px 40px;
+      background: var(--bg-primary);
+    }
+
+    .dict-table-card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      margin-bottom: 28px;
+      overflow: hidden;
+    }
+
+    .dict-header {
+      padding: 14px 20px;
+      background: var(--bg-tertiary);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .dict-name {
+      font-size: 1.1rem;
+      font-weight: 700;
+      font-family: monospace;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      text-align: left;
+    }
+
+    th {
+      padding: 10px 16px;
+      background: rgba(0,0,0,0.15);
+      color: var(--text-secondary);
+      font-weight: 600;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    td {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .code-pill {
+      font-family: monospace;
+      background: rgba(255,255,255,0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.82rem;
+    }
+
+    /* Lifecycle Diagram Container */
+    .lifecycle-view {
+      display: none;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      padding: 36px 40px;
+      background: var(--bg-primary);
+    }
+
+    .lifecycle-card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+      max-width: 900px;
+      margin: 0 auto 24px;
+    }
+
+    .state-node {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+
+    /* Interactive highlights */
+    .highlight-card {
+      filter: drop-shadow(0 0 16px rgba(59, 130, 246, 0.8)) !important;
+    }
+  </style>
+</head>
+<body data-theme="dark">
+
+  <!-- Header -->
+  <header>
+    <div class="brand">
+      <div class="brand-badge"></div>
+      <div>
+        <div class="brand-title">Stock Management System</div>
+        <div class="brand-sub">Database Architecture &amp; ERD Visualizer</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('diagram')">Interactive ERD</button>
+      <button class="tab-btn" onclick="switchTab('dictionary')">Data Dictionary</button>
+      <button class="tab-btn" onclick="switchTab('lifecycle')">Status Machine</button>
+    </div>
+
+    <div class="nav-actions">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" class="search-input" placeholder="Search tables or columns..." oninput="handleSearch()">
+      </div>
+      <button class="btn" onclick="toggleTheme()" title="Toggle Dark/Light theme">🌓 Theme</button>
+      <a href="erd.svg" download="database-erd.svg" class="btn" style="text-decoration:none;">⬇ Export SVG</a>
+    </div>
+  </header>
+
+  <!-- Main Work Area -->
+  <main>
+    <!-- Tab 1: Interactive ERD Diagram -->
+    <div id="diagramTab" class="viewport" onmousedown="startPan(event)">
+      <div id="svgContainer" class="svg-container">
+        <!-- Embedded SVG for interactive DOM access -->
+        <object id="erdSvgObject" type="image/svg+xml" data="erd.svg" style="pointer-events:all; width:1380px; height:860px;"></object>
+      </div>
+
+      <div class="controls-overlay">
+        <button class="ctrl-btn" onclick="zoomIn()" title="Zoom In">+</button>
+        <button class="ctrl-btn" onclick="zoomOut()" title="Zoom Out">−</button>
+        <button class="ctrl-btn" onclick="resetZoom()" title="Reset Zoom">⟲</button>
+        <button class="ctrl-btn" onclick="fitView()" title="Fit View">⛶</button>
+      </div>
+    </div>
+
+    <!-- Inspector Side Panel -->
+    <aside id="inspector" class="inspector">
+      <div class="inspector-header">
+        <div>
+          <div class="inspector-title" id="inspectorTitle">Table Details</div>
+          <div style="font-size:0.75rem; color:var(--text-secondary);" id="inspectorSubtitle">TypeORM Entity</div>
+        </div>
+        <button class="close-btn" onclick="closeInspector()">✕</button>
+      </div>
+      <div class="inspector-body" id="inspectorContent">
+        <!-- Injected dynamically -->
+      </div>
+    </aside>
+
+    <!-- Tab 2: Data Dictionary Tables -->
+    <div id="dictionaryTab" class="dictionary-view">
+      <div style="max-width:1100px; margin:0 auto;">
+        <h2 style="margin-bottom:8px;">Relational Schema Dictionary</h2>
+        <p style="color:var(--text-secondary); margin-bottom:24px;">PostgreSQL tables, column constraints, default values, and foreign key cascades.</p>
+
+        <!-- Users Table -->
+        <div class="dict-table-card" id="card-users">
+          <div class="dict-header">
+            <div>
+              <span class="dict-name">users</span>
+              <span style="font-size:0.8rem; color:var(--text-secondary); margin-left:12px;">Authentication &amp; User Access</span>
+            </div>
+            <span class="code-pill">src/users/user.entity.ts</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Column</th><th>Type</th><th>Null</th><th>Default / Constraint</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="badge badge-pk">PK</span> <strong>id</strong></td><td>uuid</td><td>NO</td><td>gen_random_uuid()</td><td>Primary Key</td></tr>
+              <tr><td><span class="badge badge-uk">UK</span> <strong>email</strong></td><td>varchar(255)</td><td>NO</td><td>UNIQUE, Indexed</td><td>User login email</td></tr>
+              <tr><td><strong>password_hash</strong></td><td>varchar(255)</td><td>NO</td><td>select: false</td><td>Hashed credentials (hidden)</td></tr>
+              <tr><td><strong>role</strong></td><td>enum</td><td>NO</td><td>'SALES_PERSON'</td><td>OWNER | SALES_PERSON</td></tr>
+              <tr><td><strong>full_name</strong></td><td>varchar(150)</td><td>NO</td><td>-</td><td>User's legal name</td></tr>
+              <tr><td><strong>is_active</strong></td><td>boolean</td><td>NO</td><td>true</td><td>Account active toggle</td></tr>
+              <tr><td><strong>created_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Record creation time</td></tr>
+              <tr><td><strong>updated_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Last update timestamp</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Categories Table -->
+        <div class="dict-table-card" id="card-categories">
+          <div class="dict-header">
+            <div>
+              <span class="dict-name">categories</span>
+              <span style="font-size:0.8rem; color:var(--text-secondary); margin-left:12px;">Product Groupings</span>
+            </div>
+            <span class="code-pill">src/categories/category.entity.ts</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Column</th><th>Type</th><th>Null</th><th>Default / Constraint</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="badge badge-pk">PK</span> <strong>id</strong></td><td>uuid</td><td>NO</td><td>gen_random_uuid()</td><td>Primary Key</td></tr>
+              <tr><td><span class="badge badge-uk">UK</span> <strong>name</strong></td><td>varchar(100)</td><td>NO</td><td>UNIQUE, Indexed</td><td>Category name</td></tr>
+              <tr><td><strong>description</strong></td><td>text</td><td>YES</td><td>null</td><td>Optional description</td></tr>
+              <tr><td><strong>is_active</strong></td><td>boolean</td><td>NO</td><td>true</td><td>Status flag</td></tr>
+              <tr><td><strong>created_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Record creation time</td></tr>
+              <tr><td><strong>updated_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Last update timestamp</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Products Table -->
+        <div class="dict-table-card" id="card-products">
+          <div class="dict-header">
+            <div>
+              <span class="dict-name">products</span>
+              <span style="font-size:0.8rem; color:var(--text-secondary); margin-left:12px;">Master Catalog</span>
+            </div>
+            <span class="code-pill">src/products/product.entity.ts</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Column</th><th>Type</th><th>Null</th><th>Default / Constraint</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="badge badge-pk">PK</span> <strong>id</strong></td><td>uuid</td><td>NO</td><td>gen_random_uuid()</td><td>Primary Key</td></tr>
+              <tr><td><span class="badge badge-uk">UK</span> <strong>sku</strong></td><td>varchar(80)</td><td>NO</td><td>UNIQUE, Indexed</td><td>Stock Keeping Unit</td></tr>
+              <tr><td><strong>name</strong></td><td>varchar(200)</td><td>NO</td><td>-</td><td>Product title</td></tr>
+              <tr><td><strong>description</strong></td><td>text</td><td>YES</td><td>null</td><td>Detailed specs</td></tr>
+              <tr><td><span class="badge badge-fk">FK</span> <strong>category_id</strong></td><td>uuid</td><td>NO</td><td>ON DELETE RESTRICT</td><td>Ref: categories(id)</td></tr>
+              <tr><td><strong>default_selling_price</strong></td><td>numeric(12,2)</td><td>NO</td><td>-</td><td>Standard catalog price</td></tr>
+              <tr><td><strong>is_active</strong></td><td>boolean</td><td>NO</td><td>true</td><td>Catalog active toggle</td></tr>
+              <tr><td><strong>created_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Record creation time</td></tr>
+              <tr><td><strong>updated_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Last update timestamp</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Locations Table -->
+        <div class="dict-table-card" id="card-locations">
+          <div class="dict-header">
+            <div>
+              <span class="dict-name">locations</span>
+              <span style="font-size:0.8rem; color:var(--text-secondary); margin-left:12px;">Warehouses &amp; Stores</span>
+            </div>
+            <span class="code-pill">src/locations/location.entity.ts</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Column</th><th>Type</th><th>Null</th><th>Default / Constraint</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="badge badge-pk">PK</span> <strong>id</strong></td><td>uuid</td><td>NO</td><td>gen_random_uuid()</td><td>Primary Key</td></tr>
+              <tr><td><span class="badge badge-uk">UK</span> <strong>code</strong></td><td>varchar(50)</td><td>NO</td><td>UNIQUE, Indexed</td><td>Facility short code (e.g. WH-01)</td></tr>
+              <tr><td><strong>name</strong></td><td>varchar(150)</td><td>NO</td><td>-</td><td>Facility name</td></tr>
+              <tr><td><strong>type</strong></td><td>enum</td><td>NO</td><td>STORE | GODOWN</td><td>Location type</td></tr>
+              <tr><td><strong>address</strong></td><td>text</td><td>YES</td><td>null</td><td>Physical address</td></tr>
+              <tr><td><strong>is_active</strong></td><td>boolean</td><td>NO</td><td>true</td><td>Active operations</td></tr>
+              <tr><td><strong>created_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Record creation time</td></tr>
+              <tr><td><strong>updated_at</strong></td><td>timestamp</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Last update timestamp</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Inventory Items Table -->
+        <div class="dict-table-card" id="card-inventory-items">
+          <div class="dict-header">
+            <div>
+              <span class="dict-name">inventory_items</span>
+              <span style="font-size:0.8rem; color:var(--text-secondary); margin-left:12px;">Unit Serial Tracking (QR)</span>
+            </div>
+            <span class="code-pill">src/inventory/inventory-item.entity.ts</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Column</th><th>Type</th><th>Null</th><th>Default / Constraint</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="badge badge-pk">PK</span> <strong>id</strong></td><td>uuid</td><td>NO</td><td>gen_random_uuid()</td><td>Primary Key</td></tr>
+              <tr><td><span class="badge badge-uk">UK</span> <strong>item_code</strong></td><td>varchar(80)</td><td>NO</td><td>UNIQUE, Indexed</td><td>Printed on QR sticker</td></tr>
+              <tr><td><span class="badge badge-fk">FK</span> <strong>product_id</strong></td><td>uuid</td><td>NO</td><td>ON DELETE RESTRICT</td><td>Ref: products(id)</td></tr>
+              <tr><td><span class="badge badge-fk">FK</span> <strong>location_id</strong></td><td>uuid</td><td>YES</td><td>ON DELETE RESTRICT</td><td>Ref: locations(id) (null if transit/sold)</td></tr>
+              <tr><td><strong>purchase_cost</strong></td><td>numeric(12,2)</td><td>NO</td><td>-</td><td>Historical purchase cost</td></tr>
+              <tr><td><strong>selling_price_at_receipt</strong></td><td>numeric(12,2)</td><td>NO</td><td>-</td><td>Default price at check-in</td></tr>
+              <tr><td><strong>status</strong></td><td>enum</td><td>NO</td><td>'AVAILABLE'</td><td>AVAILABLE | SOLD | DAMAGED | RETURNED</td></tr>
+              <tr><td><strong>received_at</strong></td><td>timestamptz</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Physical arrival date</td></tr>
+              <tr><td><strong>created_at</strong></td><td>timestamptz</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Record creation time</td></tr>
+              <tr><td><strong>updated_at</strong></td><td>timestamptz</td><td>NO</td><td>CURRENT_TIMESTAMP</td><td>Last update timestamp</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Status Lifecycle Machine -->
+    <div id="lifecycleTab" class="lifecycle-view">
+      <div class="lifecycle-card">
+        <h2 style="margin-bottom:8px;">Inventory Item Status Lifecycle</h2>
+        <p style="color:var(--text-secondary); margin-bottom:24px;">State machine transitions for serialized units from initial receipt to checkout or return.</p>
+
+        <div style="display:flex; flex-direction:column; gap:20px;">
+          <div style="background:var(--bg-tertiary); padding:16px; border-radius:8px; border-left:4px solid #10b981;">
+            <div style="font-weight:700; color:#10b981; margin-bottom:4px;">1. Check-In &amp; Receipt: → AVAILABLE</div>
+            <p style="font-size:0.86rem; color:var(--text-secondary);">When goods arrive, an <span class="code-pill">InventoryItem</span> is created with a unique QR code (<span class="code-pill">item_code</span>), acquisition cost, and initial location (<span class="code-pill">location_id</span>). Status starts at <strong>AVAILABLE</strong>.</p>
+          </div>
+
+          <div style="background:var(--bg-tertiary); padding:16px; border-radius:8px; border-left:4px solid #3b82f6;">
+            <div style="font-weight:700; color:#3b82f6; margin-bottom:4px;">2. Point of Sale (Checkout): AVAILABLE → SOLD</div>
+            <p style="font-size:0.86rem; color:var(--text-secondary);">Upon scanning the QR barcode at POS counter, item transitions to <strong>SOLD</strong>. Location pointer may be retained for sales audit or unassigned.</p>
+          </div>
+
+          <div style="background:var(--bg-tertiary); padding:16px; border-radius:8px; border-left:4px solid #ef4444;">
+            <div style="font-weight:700; color:#ef4444; margin-bottom:4px;">3. Damage / Breakage: AVAILABLE → DAMAGED</div>
+            <p style="font-size:0.86rem; color:var(--text-secondary);">Items broken or defective during handling in stores or godowns transition to <strong>DAMAGED</strong>. Excluded from sellable stock totals.</p>
+          </div>
+
+          <div style="background:var(--bg-tertiary); padding:16px; border-radius:8px; border-left:4px solid #f59e0b;">
+            <div style="font-weight:700; color:#f59e0b; margin-bottom:4px;">4. Customer Return: SOLD → RETURNED → (AVAILABLE or DAMAGED)</div>
+            <p style="font-size:0.86rem; color:var(--text-secondary);">Returned items enter quarantine status <strong>RETURNED</strong>. Once quality inspection passes, unit returns to <strong>AVAILABLE</strong> or moves to <strong>DAMAGED</strong>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Pan & Zoom state
+    let scale = 0.95;
+    let translateX = 30;
+    let translateY = 20;
+    let isPanning = false;
+    let startX = 0;
+    let startY = 0;
+
+    const container = document.getElementById('svgContainer');
+    const viewport = document.getElementById('diagramTab');
+
+    function updateTransform() {
+      container.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+    }
+
+    function zoomIn() {
+      scale = Math.min(scale * 1.2, 3.0);
+      updateTransform();
+    }
+
+    function zoomOut() {
+      scale = Math.max(scale / 1.2, 0.4);
+      updateTransform();
+    }
+
+    function resetZoom() {
+      scale = 0.95;
+      translateX = 30;
+      translateY = 20;
+      updateTransform();
+    }
+
+    function fitView() {
+      const vWidth = viewport.clientWidth;
+      scale = Math.max(0.4, (vWidth - 80) / 1380);
+      translateX = 20;
+      translateY = 20;
+      updateTransform();
+    }
+
+    function startPan(e) {
+      if (e.target.closest('.controls-overlay')) return;
+      isPanning = true;
+      startX = e.clientX - translateX;
+      startY = e.clientY - translateY;
+      window.addEventListener('mousemove', onPan);
+      window.addEventListener('mouseup', endPan);
+    }
+
+    function onPan(e) {
+      if (!isPanning) return;
+      translateX = e.clientX - startX;
+      translateY = e.clientY - startY;
+      updateTransform();
+    }
+
+    function endPan() {
+      isPanning = false;
+      window.removeEventListener('mousemove', onPan);
+      window.removeEventListener('mouseup', endPan);
+    }
+
+    // Wheel Zoom
+    viewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+      scale = Math.min(Math.max(scale * zoomFactor, 0.35), 3.0);
+      updateTransform();
+    }, { passive: false });
+
+    // Initial positioning
+    window.addEventListener('load', () => {
+      fitView();
+    });
+
+    // Tab Switching
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.getElementById('diagramTab').style.display = 'none';
+      document.getElementById('dictionaryTab').style.display = 'none';
+      document.getElementById('lifecycleTab').style.display = 'none';
+
+      if (tab === 'diagram') {
+        document.getElementById('diagramTab').style.display = 'block';
+        event.target.classList.add('active');
+        fitView();
+      } else if (tab === 'dictionary') {
+        document.getElementById('dictionaryTab').style.display = 'block';
+        event.target.classList.add('active');
+      } else if (tab === 'lifecycle') {
+        document.getElementById('lifecycleTab').style.display = 'block';
+        event.target.classList.add('active');
+      }
+    }
+
+    // Search filter
+    function handleSearch() {
+      const query = document.getElementById('searchInput').value.toLowerCase().trim();
+      if (!query) {
+        document.querySelectorAll('.dict-table-card').forEach(card => card.style.display = 'block');
+        return;
+      }
+      // If on diagram, switch or highlight
+      document.querySelectorAll('.dict-table-card').forEach(card => {
+        const text = card.textContent.toLowerCase();
+        if (text.includes(query)) {
+          card.style.display = 'block';
+          card.style.borderColor = 'var(--accent-blue)';
+        } else {
+          card.style.display = 'none';
+        }
+      });
+    }
+
+    // Theme Toggle
+    function toggleTheme() {
+      const body = document.body;
+      const cur = body.getAttribute('data-theme');
+      body.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+    }
+
+    // Close Inspector
+    function closeInspector() {
+      document.getElementById('inspector').classList.remove('open');
+    }
+  </script>
+</body>
+</html>
+
