@@ -24,11 +24,32 @@ export const LOCATIONS: Record<LocationType, LocationInfo> = {
 
 export type ProductStatus = 'active' | 'archived';
 
+export interface Category {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface LocationRecord {
+  id: string;
+  code: string;
+  name: string;
+  type: 'STORE' | 'GODOWN';
+  address?: string | null;
+  isActive: boolean;
+}
+
 export interface Product {
   id: string;
   sku: string; // e.g. "PRD-ELEC-001"
   name: string;
   category: string;
+  categoryId?: string;
+  size?: string | null;
+  color?: string | null;
   unit: string;
   unitPrice: number; // Selling price
   costPrice: number; // Purchase price
@@ -42,13 +63,19 @@ export type ItemStatus = 'available' | 'reserved' | 'in_transit' | 'sold' | 'dam
 
 export interface InventoryItem {
   id: string;
-  qrCode: string; // Unique physical item QR code (e.g. "QR-STR-8492048")
+  qrCode: string; // Unique physical item QR code (e.g. "ITM-2611-0000001")
   productId: string;
   productName: string;
   sku: string;
+  size?: string | null;
+  color?: string | null;
   location: LocationType;
+  locationId?: string;
   status: ItemStatus;
   batchNumber?: string;
+  purchaseCost?: string;
+  sellingPriceAtReceipt?: string;
+  qrData?: string;
   receivedAt: string;
   lastMovedAt: string;
 }
@@ -137,13 +164,20 @@ export interface Invoice {
   itemsCount: number;
 }
 
-export type UserRole = 'admin' | 'employee';
+export type UserRole = 'admin' | 'employee' | 'OWNER' | 'SALES_PERSON';
+
+export const isOwner = (role?: UserRole | string | null): boolean =>
+  role === 'OWNER' || role === 'admin';
+
+export const isSales = (role?: UserRole | string | null): boolean =>
+  role === 'SALES_PERSON' || role === 'employee';
 
 export interface User {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  isActive?: boolean;
   defaultLocation: LocationType;
 }
 

@@ -1,19 +1,25 @@
-import React from 'react';
-import { AlertCircle, AlertTriangle, Inbox, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Inbox, RefreshCw, WifiOff } from 'lucide-react';
+import { Button } from './Button';
 
 export const EmptyState: React.FC<{
   title: string;
   description: string;
   icon?: React.ReactNode;
   action?: React.ReactNode;
-}> = ({ title, description, icon, action }) => {
+  className?: string;
+}> = ({ title, description, icon, action, className = '' }) => {
   return (
-    <div className="text-center py-12 px-4 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
-      <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-        {icon || <Inbox className="w-6 h-6" />}
+    <div
+      className={`text-center py-10 px-4 bg-slate-50/50 rounded-xl border border-dashed border-slate-200/90 ${className}`}
+    >
+      <div className="w-10 h-10 rounded-xl bg-white text-slate-400 flex items-center justify-center mx-auto mb-2.5 border border-slate-200">
+        {icon || <Inbox className="w-5 h-5 text-slate-400" />}
       </div>
       <h4 className="text-sm font-semibold text-slate-800">{title}</h4>
-      <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">{description}</p>
+      <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">
+        {description}
+      </p>
       {action && <div className="inline-block">{action}</div>}
     </div>
   );
@@ -21,11 +27,12 @@ export const EmptyState: React.FC<{
 
 export const LoadingState: React.FC<{
   message?: string;
-}> = ({ message = 'Loading inventory data...' }) => {
+  className?: string;
+}> = ({ message = 'Loading...', className = '' }) => {
   return (
-    <div className="flex flex-col items-center justify-center py-16 px-4">
-      <div className="w-8 h-8 border-3 border-blue-600/20 border-t-blue-600 rounded-full animate-spin mb-3" />
-      <p className="text-xs font-medium text-slate-600">{message}</p>
+    <div className={`flex flex-col items-center justify-center py-14 px-4 ${className}`}>
+      <div className="w-7 h-7 border-2 border-slate-200 border-t-blue-600 rounded-full animate-spin mb-2.5" />
+      <p className="text-xs text-slate-500">{message}</p>
     </div>
   );
 };
@@ -34,58 +41,57 @@ export const ErrorState: React.FC<{
   title?: string;
   message: string;
   onRetry?: () => void;
-}> = ({ title = 'Failed to load records', message, onRetry }) => {
+  className?: string;
+}> = ({ title = 'Could not load data', message, onRetry, className = '' }) => {
   return (
-    <div className="bg-rose-50 border border-rose-200 rounded-xl p-6 text-center">
-      <AlertCircle className="w-8 h-8 text-rose-600 mx-auto mb-2" />
-      <h4 className="text-sm font-semibold text-rose-900">{title}</h4>
-      <p className="text-xs text-rose-700 max-w-md mx-auto mt-1 mb-4">{message}</p>
+    <div
+      className={`bg-rose-50/70 border border-rose-200/80 rounded-xl p-6 text-center ${className}`}
+    >
+      <div className="w-10 h-10 rounded-full bg-rose-100/80 text-rose-600 flex items-center justify-center mx-auto mb-2.5">
+        <AlertCircle className="w-5 h-5" />
+      </div>
+      <h4 className="text-sm font-semibold text-rose-950">{title}</h4>
+      <p className="text-xs text-rose-700/90 max-w-md mx-auto mt-1 mb-4">
+        {message}
+      </p>
       {onRetry && (
-        <button
+        <Button
+          size="sm"
+          variant="danger"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-medium transition"
+          icon={<RefreshCw className="w-3.5 h-3.5" />}
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Retry Request
-        </button>
+          Try Again
+        </Button>
       )}
     </div>
   );
 };
 
 export const DemoBanner: React.FC = () => {
-  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  if (isOnline) {
+    return null;
+  }
 
   return (
-    <div className="bg-slate-900 text-slate-300 px-4 py-2 text-xs border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold text-[10px] tracking-wide uppercase border border-amber-500/30">
-          Demo Dataset
-        </span>
-        <span className="text-slate-300">
-          Displaying simulated retail records. Backend REST controllers are pending in NestJS.
-        </span>
-      </div>
-
-      <div className="flex items-center gap-4 text-[11px]">
-        <div className="flex items-center gap-1.5">
-          {isOnline ? (
-            <span className="inline-flex items-center gap-1 text-emerald-400">
-              <Wifi className="w-3.5 h-3.5" />
-              Connected (Online)
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-rose-400 font-medium">
-              <WifiOff className="w-3.5 h-3.5" />
-              Offline (Stock Mutations Blocked)
-            </span>
-          )}
-        </div>
-        <div className="hidden md:flex items-center gap-1 text-slate-400">
-          <AlertTriangle className="w-3 h-3 text-amber-400" />
-          <span>Stock changes require live network</span>
-        </div>
-      </div>
+    <div className="bg-rose-950 text-rose-100 px-4 py-1.5 text-xs flex items-center justify-center gap-2">
+      <WifiOff className="w-3.5 h-3.5 shrink-0" />
+      <span>You are offline. Stock and sales updates require an internet connection.</span>
     </div>
   );
 };
